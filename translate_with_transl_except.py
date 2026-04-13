@@ -367,7 +367,67 @@ def _run_tests() -> bool:
 
     print(f"\n{'='*60}")
     print(f"Results: {passed}/{total} passed")
-    return passed == total
+
+    # ------------------------------------------------------------------
+    # Comprehensive CDS test: translate every CDS in U00096.3.gb and
+    # compare against the /translation qualifier.
+    # ------------------------------------------------------------------
+    print(f"\n{'='*60}")
+    print("Comprehensive CDS test: all CDS in test_data/U00096.3.gb")
+    print("=" * 60)
+
+    all_path = "test_data/U00096.3.gb"
+    try:
+        all_record = SeqIO.read(all_path, "genbank")
+    except FileNotFoundError:
+        print(f"  [SKIP] file not found: {all_path}")
+        return passed == total
+
+    all_total = all_passed = all_failed = 0
+    failures: list[str] = []
+
+    for feature in all_record.features:
+        if feature.type != "CDS":
+            continue
+        ref_prot = feature.qualifiers.get("translation", [None])[0]
+        if ref_prot is None:
+            continue
+
+        all_total += 1
+        locus_tag = feature.qualifiers.get("locus_tag", ["?"])[0]
+
+        try:
+            our_prot = str(translate_cds_with_transl_except(feature, all_record))
+        except Exception as exc:
+            all_failed += 1
+            failures.append(f"  [ERROR] {locus_tag}: {exc}")
+            continue
+
+        if our_prot == ref_prot:
+            all_passed += 1
+        else:
+            all_failed += 1
+            diff_idx = next(
+                (i for i, (a, b) in enumerate(zip(our_prot, ref_prot)) if a != b),
+                min(len(our_prot), len(ref_prot)),
+            )
+            msg = f"  [FAIL]  {locus_tag}: first diff at aa_index={diff_idx}"
+            if len(our_prot) != len(ref_prot):
+                msg += f" (len ours={len(our_prot)}, ref={len(ref_prot)})"
+            failures.append(msg)
+
+    for msg in failures:
+        print(msg)
+
+    print(f"\n  CDS with /translation: {all_total}")
+    print(f"  Passed: {all_passed}  Failed: {all_failed}")
+
+    all_ok = all_failed == 0
+    overall_ok = (passed == total) and all_ok
+    print(f"\n{'='*60}")
+    print(f"Overall: transl_except tests {passed}/{total}, "
+          f"comprehensive CDS test {all_passed}/{all_total}")
+    return overall_ok
 
 
 if __name__ == "__main__":
